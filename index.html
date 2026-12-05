@@ -59,6 +59,7 @@
   .chip.done{background:#dcfce7;border-color:#86efac;color:#166534;font-weight:600}
   .chip.prior{background:#e0f2fe;border-color:#7dd3fc;color:#075985;font-weight:600}
   .chip.doing{background:#fef3c7;border-color:#fcd34d;color:#92400e;font-weight:600}
+  .chip.miss{background:#fee2e2;border-color:#fca5a5;color:#991b1b;font-weight:600}
   .chip.planned{background:#fff;border-color:var(--brand);color:var(--brand)}
   .chip .f{font-size:10px;margin-left:3px;opacity:.8}
   .legend{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
@@ -86,7 +87,7 @@
     <div class="card">
       <h2>전체 과목 한눈에 보기</h2>
       <div class="legend">
-        <span class="chip done">이수</span><span class="chip prior">학부 인정</span><span class="chip doing">수강중</span><span class="chip planned">예정</span><span class="chip">미수강</span><span class="chip" style="color:var(--ink)">대<span class="f">= 대면 과목</span></span>
+        <span class="chip done">이수</span><span class="chip prior">학부 인정</span><span class="chip doing">수강중</span><span class="chip planned">예정</span><span class="chip">미수강</span><span class="chip miss">대면 미이수</span><span class="chip" style="color:var(--ink)">대<span class="f">= 대면 과목</span></span>
       </div>
       <div id="overview"></div>
       <p class="hint">과목을 누르면 해당 과목 입력 칸으로 이동합니다.</p>
@@ -206,6 +207,9 @@ PRIOR.forEach(id=>{ if(!S.courses[id]) S.courses[id]={status:'prior', score:'', 
 // 2026-1학기 이수 과목 (기본값)
 [['c4',76,false],['d1',79,true],['b2',79,false],['b4',80,false],['a1',81,true],['b5',74,true],['a2',74,true]]
   .forEach(([id,sc,f])=>{ if(!S.courses[id]) S.courses[id]={status:'done', score:String(sc), term:'26-1', face:f, pick:'', credit:3}; });
+// 2026-2학기 수강 과목 (성적 발표 전) — 아동안전관리는 대면 미참석
+[['b1',false],['b8',true],['b9',false],['b7',true],['b6',true]]
+  .forEach(([id,f])=>{ if(!S.courses[id]) S.courses[id]={status:'done', score:'', term:f||id!=='b9'?'26-2':'26-2 대면 미참석', face:f, pick:'', credit:3}; });
 function load(){ try{ return Object.assign(blank(), JSON.parse(localStorage.getItem(KEY))||{}); }catch(e){ return blank(); } }
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} render(); }
 function c(id){ return S.courses[id] || (S.courses[id] = {status:'none', score:'', term:'', face:false, pick:'', credit:3}); }
@@ -219,9 +223,10 @@ function calc(){
     g.items.forEach(it=>{
       const x=c(it.id);
       const nm=x.pick||it.name, cr=Number(x.credit||3);
-      if(isDone(x.status)){
+      if(isDone(x.status) && it.face && !x.face && x.status!=='prior'){ r.faceMissing.push(nm); }
+      else if(isDone(x.status)){
         d++; r.credits+=cr;
-        if(it.face){ if(x.face) r.face++; else r.faceMissing.push(nm); }
+        if(it.face) r.face++;
         if(x.score!=='' && Number(x.score)<80) r.lowScore.push(nm);
         if(cr<2 || (g.key==='B' && cr<3)) r.creditIssue.push(nm);
       }
@@ -266,7 +271,7 @@ function render(){
     chk(r.area.C>=4, `보육 지식과 기술 선택 4과목 이상 (${r.area.C}/4)`),
     chk(r.area.D>=2, `보육 실무 2과목 (${r.area.D}/2)`),
     chk(r.reqCounted>=17 && r.credits>=51, `17과목 51학점 이상 (${r.reqCounted}과목 · ${r.credits}학점)`),
-    chk(r.face>=8, `대면 교과목 8과목 대면 이수 (${r.face}/8)` + (r.faceMissing.length?` — 대면 미확인: ${r.faceMissing.map(esc).join(', ')}`:'')),
+    chk(r.face>=8, `대면 교과목 8과목 대면 이수 (${r.face}/8)` + (r.faceMissing.length?` — 대면 미이수(인정 안 됨): ${r.faceMissing.map(esc).join(', ')}`:'')),
     r.creditIssue.length ? chk(false, `학점 기준 미달: ${r.creditIssue.map(esc).join(', ')} (과목당 최소 2학점, 필수 영역 3학점 이상)`) : '',
     chk(Number(S.practice.score)>=80, S.practice.score? `보육실습 평가 80점 이상 (${esc(S.practice.score)}점)` : '보육실습 평가 80점 이상 (실습 후 입력)', !S.practice.score),
     chk(r.practiceHours>=240, `보육실습 240시간 (${r.practiceHours}시간)`),
@@ -281,7 +286,8 @@ function render(){
     return `<div class="ov-area"><div class="ov-head">${g.area}<small class="${ok?'ok':''}">${done} / ${g.need}${g.optional?' 이상':''}${ok?' ✔':''}</small></div><div class="chips">` +
       g.items.map(it=>{
         const x=c(it.id), nm = it.options ? (x.pick||it.options[0]) : it.name;
-        const cls = x.status==='none'?'':x.status;
+        const miss = isDone(x.status) && it.face && !x.face && x.status!=='prior';
+        const cls = miss ? 'miss' : (x.status==='none'?'':x.status);
         return `<span class="chip ${cls}" data-jump="${it.id}">${esc(nm)}${it.face?'<span class="f">대</span>':''}</span>`;
       }).join('') + `</div></div>`;
   }).join('');
