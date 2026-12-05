@@ -64,6 +64,12 @@
   .chip .f{font-size:10px;margin-left:3px;opacity:.8}
   .legend{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
   .legend .chip{cursor:default;font-size:11px;padding:3px 8px}
+  .plan-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+  .plan-bar button.on{background:var(--warn)}
+  .plan-box{background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:14px;line-height:1.6}
+  .plan-box b{color:var(--brand)}
+  body.planning .chip[data-jump]{outline:2px dashed #cbd5e1;outline-offset:1px}
+  body.planning .chip.done[data-jump],body.planning .chip.prior[data-jump],body.planning .chip.doing[data-jump]{outline:none;opacity:.55}
   .course.flash{background:#fef9c3;transition:background .3s}
 </style>
 </head>
@@ -85,7 +91,11 @@
   <!-- 요약 -->
   <section id="tab-dash">
     <div class="card">
-      <h2>전체 과목 한눈에 보기</h2>
+      <div class="plan-bar">
+        <h2 style="margin:0">전체 과목 한눈에 보기</h2>
+        <button id="planBtn">이번 학기 수강 계획</button>
+      </div>
+      <div id="planBox"></div>
       <div class="legend">
         <span class="chip done">이수</span><span class="chip prior">학부 인정</span><span class="chip doing">수강중</span><span class="chip planned">예정</span><span class="chip">미수강</span><span class="chip miss">대면 미이수</span><span class="chip" style="color:var(--ink)">대<span class="f">= 대면 과목</span></span>
       </div>
@@ -217,6 +227,7 @@ const PRIOR = ['c11','c15','c17']; // 인간행동과 사회환경, 가족복지
 const KEY = 'childcare-tracker-v1';
 
 function blank(){ return {courses:{}, practice:{inst:'',start:'',end:'',logs:[]}, degreeGoal:'80', extras:[]}; }
+let planMode = false;
 let S = load();
 PRIOR.forEach(id=>{ if(!S.courses[id]) S.courses[id]={status:'prior', score:'', term:'학부', face:false, pick:'', credit:3}; });
 // 2026-1학기 이수 과목 (기본값)
@@ -308,6 +319,23 @@ function render(){
       }).join('') + `</div></div>`;
   }).join('');
 
+  // 수강 계획 요약
+  const planned=[]; let pFace=0;
+  CATALOG.forEach(g=>g.items.forEach(it=>{
+    const x=c(it.id); if(x.status!=='planned') return;
+    planned.push((it.options?(x.pick||it.options[0]):it.name) + (it.face?' (대면)':''));
+    if(it.face) pFace++;
+  }));
+  document.getElementById('planBox').innerHTML = (planMode || planned.length) ?
+    `<div class="plan-box">${planMode?'과목을 눌러 이번 학기에 들을 과목을 고르세요. 한 번 더 누르면 취소돼요.<br>':''}` +
+    (planned.length
+      ? `<b>이번 학기 ${planned.length}과목 · ${planned.length*3}학점</b> (대면 ${pFace}과목)<br>${planned.map(esc).join(', ')}` +
+        (planned.length*3>24?'<br><span class="warn">학점은행제는 한 학기 24학점, 1년 42학점까지만 인정돼요.</span>':'')
+      : '아직 고른 과목이 없어요.') + `</div>` : '';
+  document.getElementById('planBtn').textContent = planMode ? '선택 완료' : '이번 학기 수강 계획';
+  document.getElementById('planBtn').classList.toggle('on', planMode);
+  document.body.classList.toggle('planning', planMode);
+
   // 아동학사 전공과목
   let csDone=0;
   const csChips = CHILD_STUDY.map(([nm,id])=>{
@@ -381,7 +409,18 @@ document.addEventListener('click', e=>{
   const t=e.target;
   if(t.dataset.dellog!==undefined){ S.practice.logs.splice(Number(t.dataset.dellog),1); save(); }
   if(t.dataset.delex!==undefined){ S.extras.splice(Number(t.dataset.delex),1); save(); }
+  if(t.id==='planBtn'){ planMode=!planMode; render(); return; }
   const j=t.closest('[data-jump]');
+  if(j && planMode){
+    const x=c(j.dataset.jump);
+    const g=CATALOG.find(g=>g.items.some(it=>it.id===j.dataset.jump));
+    const it=g.items.find(it=>it.id===j.dataset.jump);
+    const miss = isDone(x.status) && it.face && !x.face && x.status!=='prior';
+    if(x.status==='planned'){ x.status='none'; x.term=''; }
+    else if(x.status==='none' || miss){ x.status='planned'; x.face=false; x.term = miss?'재수강':''; x.score=''; }
+    else { alertInline('이미 이수했거나 수강 중인 과목이에요'); return; }
+    save(); return;
+  }
   if(j){
     document.querySelector('.tabs button[data-tab=courses]').click();
     const row=document.getElementById('row-'+j.dataset.jump);
