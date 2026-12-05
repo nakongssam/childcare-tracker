@@ -93,6 +93,11 @@
       <p class="hint">과목을 누르면 해당 과목 입력 칸으로 이동합니다.</p>
     </div>
     <div class="card">
+      <h2>아동학사 전공과목</h2>
+      <div id="childStudy"></div>
+      <p class="hint">보육교직원 통합정보(chrd.childcare.go.kr) 표의 과목입니다. 보육교사 과목과 겹치는 과목은 그 과목 상태를 그대로 보여 줍니다. 아동미술은 '보육 과목' 탭 맨 아래 '아동학 전공 추가 과목'에서 입력하세요.</p>
+    </div>
+    <div class="card">
       <h2>진행 현황</h2>
       <div class="grid" id="stats"></div>
     </div>
@@ -193,8 +198,18 @@ const CATALOG = [
   ].map((n,i)=>({id:'c'+(i+1), name:n})) },
   { area:'다. 보육 실무', key:'D', need:2, items:[
     {id:'d1', name:'아동관찰 및 행동연구', face:true},
-    {id:'d2', name:'보육실습', practice:true} ]}
+    {id:'d2', name:'보육실습', practice:true} ]},
+  { area:'아동학 전공 추가 과목 (보육교사 요건과 별개)', key:'X', need:0, extra:true, items:[
+    {id:'x_art', name:'아동미술', face:true} ]}
 ];
+// 아동학사 전공과목 (보육교직원 통합정보 표 기준) → 연결된 과목 id
+const CHILD_STUDY = [
+  ['아동상담론','c4'],['가족복지론','c15'],['인간행동과 사회환경','c11'],['지역사회복지론','c17'],
+  ['영유아보육프로그램개발과평가','c8'],['보육학개론','b1'],['보육과정','b2'],['가족관계론','c16'],
+  ['영유아교수방법론','b4'],['아동영양학','c13'],['부모교육론','c14'],['정신건강론','c10'],
+  ['아동미술','ART'],['언어지도','b6'],['놀이지도','b5'],['영유아발달','b3'],['보육교사론','a1']
+];
+const FACE_IDS = ['a1','b5','b6','ART'];
 const STATUS = {none:'미수강', planned:'예정', doing:'수강중', done:'이수', prior:'학부 인정'};
 const isDone = st => st==='done' || st==='prior';
 // 학부 때 이수해 인정받은 과목 (기본값)
@@ -219,6 +234,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, m=>({'&':'&amp;','<':'&lt;','>
 function calc(){
   const r = {area:{}, done:0, doing:0, face:0, faceMissing:[], lowScore:[], creditIssue:[], practiceHours:0, weekend:0, over8:0, credits:0};
   CATALOG.forEach(g=>{
+    if(g.extra){ r.area[g.key]=0; r.xCredits=0; g.items.forEach(it=>{ const x=c(it.id); if(isDone(x.status)&&!(it.face&&!x.face)){ r.area[g.key]++; r.xCredits+=Number(x.credit||3); } }); return; }
     let d=0;
     g.items.forEach(it=>{
       const x=c(it.id);
@@ -244,7 +260,7 @@ function calc(){
   });
   r.childCredits = r.credits;
   r.extraCredits = S.extras.filter(e=>e.status==='done').reduce((a,e)=>a+Number(e.credit||0),0);
-  r.totalCredits = r.childCredits + r.extraCredits;
+  r.totalCredits = r.childCredits + r.extraCredits + (r.xCredits||0);
   return r;
 }
 
@@ -280,7 +296,7 @@ function render(){
   ].join('');
 
   // 한눈에 보기
-  document.getElementById('overview').innerHTML = CATALOG.map(g=>{
+  document.getElementById('overview').innerHTML = CATALOG.filter(g=>!g.extra).map(g=>{
     const done=r.area[g.key];
     const ok = done>=g.need;
     return `<div class="ov-area"><div class="ov-head">${g.area}<small class="${ok?'ok':''}">${done} / ${g.need}${g.optional?' 이상':''}${ok?' ✔':''}</small></div><div class="chips">` +
@@ -292,10 +308,24 @@ function render(){
       }).join('') + `</div></div>`;
   }).join('');
 
+  // 아동학사 전공과목
+  let csDone=0;
+  const csChips = CHILD_STUDY.map(([nm,id])=>{
+    let cid=id;
+    if(id==='ART') cid = (c('b7').pick==='아동미술') ? 'b7' : 'x_art';
+    const x=c(cid), face=FACE_IDS.includes(id);
+    const miss = isDone(x.status) && face && !x.face && x.status!=='prior';
+    if(isDone(x.status) && !miss) csDone++;
+    const cls = miss ? 'miss' : (x.status==='none'?'':x.status);
+    return `<span class="chip ${cls}" data-jump="${cid}">${esc(nm)}${face?'<span class="f">대</span>':''}</span>`;
+  }).join('');
+  document.getElementById('childStudy').innerHTML =
+    `<div class="ov-area"><div class="ov-head">보육교사 2급 및 아동학사 전공과목<small>${csDone} / ${CHILD_STUDY.length}과목 이수</small></div><div class="chips">${csChips}</div></div>`;
+
   // 과목 목록
   document.getElementById('courseList').innerHTML = CATALOG.map(g=>{
     const done = r.area[g.key];
-    return `<div class="section-title">${g.area}<small>${done} / ${g.need}${g.optional?' 이상':''}</small></div>` +
+    return `<div class="section-title">${g.area}<small>${g.extra?'':`${done} / ${g.need}${g.optional?' 이상':''}`}</small></div>` +
       g.items.map(it=>{
         const x=c(it.id);
         const pillCls = isDone(x.status)?'done':x.status==='doing'?'doing':'';
