@@ -70,6 +70,15 @@
   .plan-box b{color:var(--brand)}
   body.planning .chip[data-jump]{outline:2px dashed #cbd5e1;outline-offset:1px}
   body.planning .chip.done[data-jump],body.planning .chip.prior[data-jump],body.planning .chip.doing[data-jump]{outline:none;opacity:.55}
+  .tbl{width:100%;border-collapse:collapse;font-size:13px}
+  .tbl th{background:#f3f4f6;font-weight:600;white-space:nowrap}
+  .tbl td,.tbl th{padding:6px 5px;border-top:1px solid var(--line);text-align:left;vertical-align:top}
+  .tbl td.c,.tbl th.c{text-align:center}
+  .tbl tr.sep td{background:#fafafa;font-weight:700;color:var(--muted);font-size:12px}
+  .tbl tr[data-jump]{cursor:pointer}
+  .st{white-space:nowrap;font-weight:600}
+  .st.done{color:var(--ok)} .st.prior{color:#0369a1} .st.doing{color:var(--warn)} .st.planned{color:var(--brand)} .st.none{color:#9ca3af} .st.miss{color:var(--bad)}
+  .goal td:first-child{font-weight:700;white-space:nowrap}
   .course.flash{background:#fef9c3;transition:background .3s}
 </style>
 </head>
@@ -90,6 +99,15 @@
 
   <!-- 요약 -->
   <section id="tab-dash">
+    <div class="card">
+      <h2>목표별로 남은 것</h2>
+      <table class="tbl goal" id="goalTable"></table>
+    </div>
+    <div class="card">
+      <h2>과목 정리표</h2>
+      <div style="overflow-x:auto"><table class="tbl" id="courseTable"></table></div>
+      <p class="hint">행을 누르면 해당 과목 입력 칸으로 이동합니다. 보육 = 보육교사 2급 영역, 아동 = 아동학 전공필수, 표 = 아동학사 전공과목 표에 있는 과목.</p>
+    </div>
     <div class="card">
       <div class="plan-bar">
         <h2 style="margin:0">전체 과목 한눈에 보기</h2>
@@ -326,6 +344,59 @@ function render(){
         return `<span class="chip ${cls}" data-jump="${it.id}">${esc(nm)}${it.face?'<span class="f">대</span>':''}</span>`;
       }).join('') + `</div></div>`;
   }).join('');
+
+  // ---- 목표별 남은 것 ----
+  const nm = it => it.options ? (c(it.id).pick||it.options[0]) + (it.options.length>1?'·':'') : it.name;
+  const isMiss = (it,x) => isDone(x.status) && it.face && !x.face && x.status!=='prior';
+  const counted = (it,x) => isDone(x.status) && !isMiss(it,x);
+  const need = [];
+  CATALOG.filter(g=>['A','B','D'].includes(g.key)).forEach(g=>g.items.forEach(it=>{
+    const x=c(it.id); if(counted(it,x)) return;
+    let label = it.options ? it.options.join('/') : it.name;
+    if(isMiss(it,x)) label += ' (대면 다시)'; else if(it.face) label += ' (대면)';
+    if(it.practice) label += ' 240h';
+    need.push(label + (x.status==='planned'?' 📝':''));
+  }));
+  if(r.area.C<4) need.push(`선택 과목 ${4-r.area.C}개`);
+  const certDone = !need.length && r.practiceHours>=240;
+  const MAJOR_IDS=['b2','b1','a2','b3','d2'];
+  const majorMissing = r.major.filter(m=>!m.ok).map(m=>m.n.split('(')[0]);
+  const plannedCr = CATALOG.reduce((a,g)=>a+g.items.filter(it=>c(it.id).status==='planned').reduce((b,it)=>b+Number(c(it.id).credit||3),0),0);
+  const short = Math.max(0, 48 - r.totalCredits);
+  const shortAfterPlan = Math.max(0, short - plannedCr);
+  document.getElementById('goalTable').innerHTML =
+    `<tr><th>목표</th><th>진행</th><th>더 들어야 할 것</th></tr>` +
+    `<tr><td>보육교사 2급</td><td>${r.reqCounted}/17과목<br>대면 ${r.face}/8<br>실습 ${r.practiceHours}/240h</td><td>${certDone?'<span class="ok">완료 ✔ (학위 취득 후 신청)</span>':need.map(esc).join('<br>')}</td></tr>` +
+    `<tr><td>타전공<br>아동학사</td><td>${r.totalCredits}/48학점<br>전공필수 ${5-majorMissing.length}/5</td><td>` +
+      (short? `${short}학점 더 (약 ${Math.ceil(short/3)}과목)<br>` : '<span class="ok">48학점 ✔</span><br>') +
+      (majorMissing.length? `전공필수: ${majorMissing.map(esc).join(', ')}<br>` : '<span class="ok">전공필수 ✔</span><br>') +
+      (plannedCr? `<span class="hint">📝 예정 ${plannedCr}학점 반영 시 ${shortAfterPlan? shortAfterPlan+'학점 부족':'48학점 충족'}</span>`:'') +
+    `</td></tr>`;
+
+  // ---- 과목 정리표 ----
+  const CS_IDS = new Set(CHILD_STUDY.map(([n,id])=> id==='ART' ? (c('b7').pick==='아동미술'?'b7':'x_art') : id));
+  const ST = {done:'✅ 이수', prior:'🔵 학부', doing:'🟡 수강중', planned:'📝 예정', none:'❌ 미수강', miss:'⚠️ 대면X'};
+  const AREA = {A:'인성',B:'필수',C:'선택',D:'실무',X:'-'};
+  const rows = [];
+  CATALOG.forEach(g=>g.items.forEach(it=>{
+    const x=c(it.id);
+    const show = x.status!=='none' || ['A','B','D'].includes(g.key) || CS_IDS.has(it.id);
+    if(!show) return;
+    const st = isMiss(it,x) ? 'miss' : x.status;
+    rows.push({id:it.id, name:(it.options?(x.pick||it.options[0]):it.name)+(it.face?' <small>(대면)</small>':''), st, term:x.term||'', area:AREA[g.key], major:MAJOR_IDS.includes(it.id), cs:CS_IDS.has(it.id)});
+  }));
+  const order = {done:0,prior:1,doing:2,miss:3,planned:4,none:5};
+  rows.sort((a,b)=> order[a.st]-order[b.st] || String(a.term).localeCompare(String(b.term)));
+  const secName = {0:'들은 과목',1:'들은 과목',2:'수강 중',3:'다시 들어야 함',4:'들을 예정',5:'아직 안 들은 과목'};
+  const secKey = st => ({done:'a',prior:'a',doing:'b',miss:'c',planned:'d',none:'e'})[st];
+  let prev='';
+  document.getElementById('courseTable').innerHTML =
+    `<tr><th>과목</th><th>상태</th><th>학기</th><th class="c">보육</th><th class="c">아동</th><th class="c">표</th></tr>` +
+    rows.map(rw=>{
+      let sep='';
+      if(secKey(rw.st)!==prev){ prev=secKey(rw.st); sep=`<tr class="sep"><td colspan="6">${secName[order[rw.st]]}</td></tr>`; }
+      return sep + `<tr data-jump="${rw.id}"><td>${rw.name}</td><td class="st ${rw.st}">${ST[rw.st]}</td><td>${esc(rw.term)}</td><td class="c">${rw.area}</td><td class="c">${rw.major?'✓':''}</td><td class="c">${rw.cs?'✓':''}</td></tr>`;
+    }).join('');
 
   // 수강 계획 요약
   const planned=[]; let pFace=0;
