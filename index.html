@@ -155,12 +155,13 @@
       <div class="row" style="margin-bottom:10px">
         <span>목표</span>
         <select id="degreeGoal">
+          <option value="48">타전공 학사 (전공 48학점) — 4년제 졸업자</option>
           <option value="80">전문학사 (80학점)</option>
           <option value="140">학사 (140학점)</option>
           <option value="0">이미 학위 있음 (보육 과목만)</option>
         </select>
       </div>
-      <p class="hint" style="margin-top:0">보육 과목 중 '이수' 처리한 과목은 자동으로 3학점씩 합산됩니다. 아래에는 그 외 학점(교양·전공 과목, 자격증, 독학사 등)을 추가하세요.</p>
+      <p class="hint" style="margin-top:0">학점은행제에서 '이수' 처리한 과목이 자동으로 합산됩니다. 타전공 학사는 첫 학위 취득 이후 이수한 학점만 인정되므로 '학부 인정' 과목은 빠집니다. 대면을 못 간 과목도 학점이 나오면 학위 학점에는 들어갈 수 있어 포함했어요(교육원 확인 필요). 그 외 학점은 아래에 추가하세요.</p>
       <div class="row" style="margin:10px 0">
         <input type="text" id="exName" placeholder="과목/자격증 이름" style="flex:1">
         <input type="number" id="exCredit" min="1" max="60" value="3">
@@ -226,7 +227,7 @@ const isDone = st => st==='done' || st==='prior';
 const PRIOR = ['c11','c15','c17']; // 인간행동과 사회환경, 가족복지론, 지역사회복지론
 const KEY = 'childcare-tracker-v1';
 
-function blank(){ return {courses:{}, practice:{inst:'',start:'',end:'',logs:[]}, degreeGoal:'80', extras:[]}; }
+function blank(){ return {courses:{}, practice:{inst:'',start:'',end:'',logs:[]}, degreeGoal:'48', extras:[]}; }
 let planMode = false;
 let S = load();
 PRIOR.forEach(id=>{ if(!S.courses[id]) S.courses[id]={status:'prior', score:'', term:'학부', face:false, pick:'', credit:3}; });
@@ -271,7 +272,13 @@ function calc(){
   });
   r.childCredits = r.credits;
   r.extraCredits = S.extras.filter(e=>e.status==='done').reduce((a,e)=>a+Number(e.credit||0),0);
-  r.totalCredits = r.childCredits + r.extraCredits + (r.xCredits||0);
+  // 학위 학점: 학점은행제로 이수한 과목 전체(학부 인정 제외, 대면 미참석 포함)
+  r.degCredits = 0;
+  CATALOG.forEach(g=>g.items.forEach(it=>{ const x=c(it.id); if(x.status==='done') r.degCredits += Number(x.credit||3); }));
+  r.totalCredits = r.degCredits + r.extraCredits;
+  // 아동학 전공필수 5과목: 보육과정, 보육학개론, 아동복지론, 발달, 보육실습
+  r.major = [['보육과정','b2'],['보육학개론','b1'],['아동복지론(아동권리와 복지로 인정되는지 확인)','a2'],['발달(영유아발달로 인정되는지 확인)','b3'],['보육실습','d2']]
+    .map(([n,id])=>({n, ok:isDone(c(id).status) && c(id).status!=='prior' && (id!=='d2' || r.practiceHours>=240)}));
   return r;
 }
 
@@ -303,7 +310,8 @@ function render(){
     chk(Number(S.practice.score)>=80, S.practice.score? `보육실습 평가 80점 이상 (${esc(S.practice.score)}점)` : '보육실습 평가 80점 이상 (실습 후 입력)', !S.practice.score),
     chk(r.practiceHours>=240, `보육실습 240시간 (${r.practiceHours}시간)`),
     r.weekend||r.over8 ? chk(false, `실습 기록 확인 필요: 주말 ${r.weekend}건, 8시간 초과 ${r.over8}건`, true) : '',
-    goal ? chk(r.totalCredits>=goal, `학위 ${goal}학점 (${r.totalCredits}학점) — 자격증 신청은 학위 취득 후`) : ''
+    goal ? chk(r.totalCredits>=goal, `${goal===48?'타전공 아동학사 전공 48학점':'학위 '+goal+'학점'} (${r.totalCredits}학점) — 자격증 신청은 학위 취득 후`) : '',
+    goal===48 ? chk(r.major.every(m=>m.ok), `아동학 전공필수 5과목 (${r.major.filter(m=>m.ok).length}/5)` + (r.major.some(m=>!m.ok)?` — 남은 것: ${r.major.filter(m=>!m.ok).map(m=>m.n.split('(')[0]).join(', ')}`:'')) : ''
   ].join('');
 
   // 한눈에 보기
@@ -388,7 +396,7 @@ function render(){
   degreeGoal.value=S.degreeGoal;
   document.getElementById('extraTable').innerHTML =
     `<tr><th>항목</th><th>학점</th><th>상태</th><th></th></tr>` +
-    `<tr><td>보육 관련 과목 (자동)</td><td>${r.childCredits}</td><td>이수</td><td></td></tr>` +
+    `<tr><td>학점은행제 이수 과목 (자동)</td><td>${r.degCredits}</td><td>이수</td><td></td></tr>` +
     S.extras.map((e,i)=>`<tr><td>${esc(e.name)}</td><td>${esc(e.credit)}</td><td>
       <select data-exst="${i}">${['planned','doing','done'].map(k=>`<option value="${k}" ${e.status===k?'selected':''}>${STATUS[k]}</option>`).join('')}</select></td>
       <td><button class="del" data-delex="${i}">삭제</button></td></tr>`).join('') +
